@@ -168,9 +168,10 @@ function cita_comparendo_api_url($ruta)
  * @param string     $ruta    Ruta relativa al CRM o URL absoluta.
  * @param array|null $payload Datos a enviar. En GET se agregan como query string.
  * @param string     $metodo  GET, POST, PUT, PATCH o DELETE.
+ * @param int        $timeout Segundos de espera. Por defecto 20.
  * @return array|WP_Error Arreglo decodificado de la respuesta o WP_Error.
  */
-function cita_comparendo_api($ruta, $payload = null, $metodo = 'GET')
+function cita_comparendo_api($ruta, $payload = null, $metodo = 'GET', $timeout = 20)
 {
     $metodo = strtoupper((string) $metodo);
     $permitidos = array('GET', 'POST', 'PUT', 'PATCH', 'DELETE');
@@ -203,7 +204,7 @@ function cita_comparendo_api($ruta, $payload = null, $metodo = 'GET')
      */
     $args = apply_filters('cita_comparendo_api_args', array(
         'method'             => $metodo,
-        'timeout'            => 20,
+        'timeout'            => max(1, (int) $timeout),
         'redirection'        => 0,
         'reject_unsafe_urls' => true,
         'headers'            => array(
@@ -271,6 +272,288 @@ function cita_comparendo_api($ruta, $payload = null, $metodo = 'GET')
     }
 
     return $datos;
+}
+
+/**
+ * Clave del transient con las sedes del formulario.
+ *
+ * @param string $slug Slug del formulario.
+ * @return string
+ */
+function cita_comparendo_formulario_sedes_cache_key($slug)
+{
+    return 'cita_formulario_sedes_' . $slug;
+}
+
+/**
+ * Clave del transient que recuerda un fallo al leer las sedes del formulario.
+ *
+ * Se guarda aparte para no confundir "formulario sin sedes" (lista vacía
+ * válida) con "no se pudo consultar" (null) y para no repetir la petición en
+ * cada visita mientras el CRM está caído.
+ *
+ * @param string $slug Slug del formulario.
+ * @return string
+ */
+function cita_comparendo_formulario_sedes_error_key($slug)
+{
+    return 'cita_formulario_sedes_error_' . $slug;
+}
+
+/**
+ * Borra la caché de sedes de un formulario concreto.
+ *
+ * @param string $slug Slug del formulario.
+ * @return void
+ */
+function cita_comparendo_formulario_sedes_limpiar_cache($slug)
+{
+    $slug = is_string($slug) ? sanitize_title($slug) : '';
+
+    if ('' === $slug) {
+        return;
+    }
+
+    delete_transient(cita_comparendo_formulario_sedes_cache_key($slug));
+    delete_transient(cita_comparendo_formulario_sedes_error_key($slug));
+}
+
+/**
+ * Invalida la caché al guardar el slug del formulario.
+ *
+ * Se limpian el valor anterior y el nuevo: si el admin cambia de formulario,
+ * el transient del slug viejo quedaría huérfano.
+ *
+ * @param mixed $old_value Valor anterior.
+ * @param mixed $value     Valor nuevo.
+ * @return void
+ */
+function cita_comparendo_formulario_sedes_al_cambiar_slug($old_value, $value)
+{
+    foreach (array($old_value, $value) as $slug) {
+        cita_comparendo_formulario_sedes_limpiar_cache(is_string($slug) ? $slug : '');
+    }
+}
+add_action('update_option_cita_formulario_slug', 'cita_comparendo_formulario_sedes_al_cambiar_slug', 10, 2);
+
+/**
+ * Invalida la caché al cambiar la URL del CRM: las sedes vienen de allí.
+ *
+ * @param mixed $old_value Valor anterior.
+ * @param mixed $value     Valor nuevo.
+ * @return void
+ */
+function cita_comparendo_formulario_sedes_al_cambiar_crm_url($old_value, $value)
+{
+    cita_comparendo_formulario_sedes_limpiar_cache(cita_comparendo_formulario_slug());
+}
+add_action('update_option_cita_crm_url', 'cita_comparendo_formulario_sedes_al_cambiar_crm_url', 10, 2);
+
+/**
+ * Convierte la respuesta del CRM en una lista de ids o en un código de error.
+ *
+ * @param array $datos Respuesta decodificada del endpoint.
+ * @return array{0: int[]|null, 1: string} Ids (o null) y código de error ('' si ok).
+ */
+function cita_comparendo_formulario_sedes_normalizar($datos)
+{
+    $flag = null;
+
+    if (isset($datos['Success'])) {
+        $flag = $datos['Success'];
+    } elseif (isset($datos['success'])) {
+        $flag = $datos['success'];
+    }
+
+    $ok = (true === $flag || 1 === $flag || '1' === (string) $flag || 'true' === strtolower((string) $flag));
+
+    if (! $ok) {
+        return array(null, 'sin_exito');
+    }
+
+    if (! isset($datos['sedes']) || ! is_array($datos['sedes'])) {
+        return array(null, 'sin_lista');
+    }
+
+    $ids = array();
+
+    foreach ($datos['sedes'] as $item) {
+        $id = 0;
+
+        if (is_array($item) && isset($item['id']) && is_numeric($item['id'])) {
+            $id = (int) $item['id'];
+        } elseif (is_numeric($item)) {
+            $id = (int) $item;
+        }
+
+        if ($id > 0) {
+            $ids[$id] = $id;
+        }
+    }
+
+    $ids = array_values($ids);
+    sort($ids);
+
+    return array($ids, '');
+}
+
+/**
+ * Guarda el error de la consulta y lo registra en el log.
+ *
+ * El transient evita repetir la llamada en cada visita durante unos minutos y
+ * permite que el aviso de administración distinga un 404 de una caída.
+ *
+ * @param string        $slug    Slug del formulario.
+ * @param string        $codigo  Código corto del fallo.
+ * @param WP_Error|null $detalle Error original, si lo hay.
+ * @return void
+ */
+function cita_comparendo_formulario_sedes_registrar_error($slug, $codigo, $detalle = null)
+{
+    $http_code = 0;
+
+    if ($detalle instanceof WP_Error) {
+        $datos = $detalle->get_error_data();
+
+        if (is_array($datos) && ! empty($datos['http_code'])) {
+            $http_code = (int) $datos['http_code'];
+        }
+    }
+
+    if ($http_code > 0) {
+        $codigo = 'http_' . $http_code;
+    }
+
+    set_transient(
+        cita_comparendo_formulario_sedes_error_key($slug),
+        array(
+            'code'      => $codigo,
+            'http_code' => $http_code,
+            'time'      => time(),
+        ),
+        5 * MINUTE_IN_SECONDS
+    );
+
+    // Sin PII ni cuerpo de la respuesta: solo el slug público y el código.
+    error_log('cita_comparendo_formulario_sedes: no se pudo leer el formulario "' . $slug . '" (' . $codigo . ')');
+}
+
+/**
+ * IDs de las sedes que pertenecen al formulario configurado.
+ *
+ * Consulta GET /load/engine/{slug}/sedes y cachea la lista durante una hora.
+ * Nunca bloquea la landing: si el CRM falla, no responde o devuelve algo que
+ * no se entiende, devuelve null para que la vista mantenga el comportamiento
+ * anterior (mostrar el botón sin validar).
+ *
+ * @return int[]|null Lista de ids o null si no hay formulario o falló la consulta.
+ */
+function cita_comparendo_formulario_sedes()
+{
+    static $memo = array();
+
+    $slug = cita_comparendo_formulario_slug();
+
+    if ('' === $slug) {
+        return null;
+    }
+
+    if (array_key_exists($slug, $memo)) {
+        return $memo[$slug];
+    }
+
+    // Fallo reciente: no volver a castigar la carga de la página.
+    if (false !== get_transient(cita_comparendo_formulario_sedes_error_key($slug))) {
+        $memo[$slug] = null;
+
+        return null;
+    }
+
+    $cacheado = get_transient(cita_comparendo_formulario_sedes_cache_key($slug));
+
+    if (is_array($cacheado)) {
+        $memo[$slug] = array_map('intval', $cacheado);
+
+        return $memo[$slug];
+    }
+
+    // Timeout corto: esta consulta ocurre en la carga de la landing y un CRM
+    // lento no debe retrasar la página. El fallo se cachea unos minutos.
+    $respuesta = cita_comparendo_api('/load/engine/' . rawurlencode($slug) . '/sedes', null, 'GET', 5);
+
+    if (is_wp_error($respuesta)) {
+        cita_comparendo_formulario_sedes_registrar_error($slug, $respuesta->get_error_code(), $respuesta);
+        $memo[$slug] = null;
+
+        return null;
+    }
+
+    list($ids, $codigo) = cita_comparendo_formulario_sedes_normalizar($respuesta);
+
+    if (null === $ids) {
+        cita_comparendo_formulario_sedes_registrar_error($slug, $codigo);
+        $memo[$slug] = null;
+
+        return null;
+    }
+
+    set_transient(cita_comparendo_formulario_sedes_cache_key($slug), $ids, HOUR_IN_SECONDS);
+    delete_transient(cita_comparendo_formulario_sedes_error_key($slug));
+
+    $memo[$slug] = $ids;
+
+    return $ids;
+}
+
+/**
+ * Último error conocido al consultar las sedes del formulario.
+ *
+ * @return array{code: string, http_code: int, time: int}|null
+ */
+function cita_comparendo_formulario_sedes_error()
+{
+    $slug = cita_comparendo_formulario_slug();
+
+    if ('' === $slug) {
+        return null;
+    }
+
+    $error = get_transient(cita_comparendo_formulario_sedes_error_key($slug));
+
+    if (! is_array($error) || empty($error['code'])) {
+        return null;
+    }
+
+    return array(
+        'code'      => (string) $error['code'],
+        'http_code' => isset($error['http_code']) ? (int) $error['http_code'] : 0,
+        'time'      => isset($error['time']) ? (int) $error['time'] : 0,
+    );
+}
+
+/**
+ * ¿La sede pertenece al formulario configurado?
+ *
+ * Con $sedes_formulario === null (CRM caído o sin formulario) devuelve true:
+ * el tema mantiene el comportamiento anterior y no bloquea el agendamiento.
+ *
+ * @param string|int $sede_crm         Valor de complemento_iframe.
+ * @param int[]|null $sedes_formulario Resultado de cita_comparendo_formulario_sedes().
+ * @return bool
+ */
+function cita_comparendo_formulario_incluye($sede_crm, $sedes_formulario)
+{
+    $id = is_scalar($sede_crm) ? (int) $sede_crm : 0;
+
+    if ($id <= 0) {
+        return false;
+    }
+
+    if (null === $sedes_formulario) {
+        return true;
+    }
+
+    return in_array($id, array_map('intval', (array) $sedes_formulario), true);
 }
 
 /**

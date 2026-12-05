@@ -9,6 +9,7 @@
  */
 
 $sedes = function_exists('cita_comparendo_sedes') ? (array) cita_comparendo_sedes() : array();
+$sedes_cpt = $sedes;
 
 // Respaldo visual mientras el CRM no tiene sedes publicadas. Solo el admin ve
 // las cards de ejemplo; al público se le muestra un estado vacío.
@@ -184,6 +185,43 @@ $formulario_slug = function_exists('cita_comparendo_formulario_slug')
     : '';
 $modal_destino = '' !== $formulario_slug ? '#modal-load' : '#modal-load-aviso';
 
+// Sedes que acepta el formulario del CRM. null = no se pudo verificar (CRM
+// caído o sin formulario): no se bloquea ningún botón, como antes.
+$sedes_formulario = function_exists('cita_comparendo_formulario_sedes')
+    ? cita_comparendo_formulario_sedes()
+    : null;
+
+$error_formulario = function_exists('cita_comparendo_formulario_sedes_error')
+    ? cita_comparendo_formulario_sedes_error()
+    : null;
+
+$aviso_formulario = '';
+
+if ($es_admin) {
+    if (null !== $sedes_formulario && ! empty($sedes_cpt)) {
+        $hay_coincidencia = false;
+
+        foreach ($sedes_cpt as $sede_cpt) {
+            $crm_cpt = is_numeric($sede_cpt['id'])
+                ? trim((string) get_post_meta((int) $sede_cpt['id'], 'complemento_iframe', true))
+                : '';
+
+            if (cita_comparendo_formulario_incluye($crm_cpt, $sedes_formulario)) {
+                $hay_coincidencia = true;
+                break;
+            }
+        }
+
+        if (! $hay_coincidencia) {
+            $aviso_formulario = __('El formulario configurado no incluye ninguna de las sedes de este sitio. Revisa Ajustes → Cita Comparendo o las sedes del formulario.', 'cita-comparendo');
+        }
+    } elseif (is_array($error_formulario)) {
+        $aviso_formulario = 404 === (int) $error_formulario['http_code']
+            ? __('El formulario configurado no existe o no tiene sedes.', 'cita-comparendo')
+            : __('No se pudo verificar el formulario con el CRM; las sedes se muestran sin validar.', 'cita-comparendo');
+    }
+}
+
 $titulo_sedes = cita_field('sedes_titulo', 'Sedes y horarios');
 ?>
 <section id="sedes" class="section-py">
@@ -199,6 +237,13 @@ $titulo_sedes = cita_field('sedes_titulo', 'Sedes y horarios');
             <p class="sedes__aviso-admin" data-reveal>
                 <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
                 <?php esc_html_e('No hay sedes sincronizadas', 'cita-comparendo'); ?>
+            </p>
+        <?php endif; ?>
+
+        <?php if ('' !== $aviso_formulario) : ?>
+            <p class="sedes__aviso-admin sedes__aviso-formulario" data-agenda-aviso="formulario">
+                <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+                <?php echo esc_html($aviso_formulario); ?>
             </p>
         <?php endif; ?>
 
@@ -271,11 +316,16 @@ $titulo_sedes = cita_field('sedes_titulo', 'Sedes y horarios');
                             ? trim((string) get_post_meta((int) $sede['id'], 'complemento_iframe', true))
                             : '';
                         $crm_valido = '' !== $sede_crm && 0 !== strpos($sede_crm, 'demo-');
-                        $puede_agendar = ! empty($sede['activa']) && $crm_valido;
+                        $en_formulario = $crm_valido && function_exists('cita_comparendo_formulario_incluye')
+                            ? cita_comparendo_formulario_incluye($sede_crm, $sedes_formulario)
+                            : $crm_valido;
+                        $puede_agendar = ! empty($sede['activa']) && $crm_valido && $en_formulario;
+                        $agenda_disponible = $puede_agendar ? '1' : '0';
                         ?>
                         <div class="col sede-item">
                             <article class="sede-card d-flex flex-column<?php echo $es_inicial ? ' is-active' : ''; ?>"
                                 data-sede-id="<?php echo esc_attr((string) $sede['id']); ?>"
+                                data-agenda-disponible="<?php echo esc_attr($agenda_disponible); ?>"
                                 data-lat="<?php echo esc_attr($tiene_ubicacion ? (string) $sede['lat'] : ''); ?>"
                                 data-lng="<?php echo esc_attr($tiene_ubicacion ? (string) $sede['lng'] : ''); ?>"
                                 data-ciudad="<?php echo esc_attr($sede['ciudad']); ?>"
@@ -321,6 +371,19 @@ $titulo_sedes = cita_field('sedes_titulo', 'Sedes y horarios');
                                                 data-bs-target="<?php echo esc_attr($modal_destino); ?>">
                                                 <?php esc_html_e('Agendar', 'cita-comparendo'); ?>
                                             </button>
+                                        <?php elseif (! empty($sede['activa']) && $crm_valido && ! $en_formulario) : ?>
+                                            <div class="sede-card__agenda-alterna">
+                                                <span class="sede-card__no-disponible">
+                                                    <i class="fa-solid fa-circle-xmark" aria-hidden="true"></i>
+                                                    <?php esc_html_e('No disponible en línea', 'cita-comparendo'); ?>
+                                                </span>
+                                                <a class="sede-card__whatsapp"
+                                                    href="<?php echo esc_url(cita_whatsapp_url($sede['nombre'])); ?>"
+                                                    target="_blank" rel="noopener">
+                                                    <i class="fa-brands fa-whatsapp" aria-hidden="true"></i>
+                                                    <?php esc_html_e('Agendar por WhatsApp', 'cita-comparendo'); ?>
+                                                </a>
+                                            </div>
                                         <?php elseif (! empty($sede['activa'])) : ?>
                                             <span class="sede-card__no-disponible">
                                                 <i class="fa-regular fa-clock" aria-hidden="true"></i>
