@@ -710,7 +710,12 @@ button.testimonial-card__icon {
 .cta-bar {
     background-color: var(--cita-yellow);
     border-radius: 50rem;
-    padding: clamp(1rem, 2vw, 1.35rem) clamp(1.25rem, 4vw, 3.5rem);
+    padding: clamp(1rem, 2vw, 1.35rem) clamp(1.25rem, 4vw, 3.5rem) 0;
+    margin-bottom: 1rem;
+}
+
+.cta-bar__btn {
+    transform: translateY(50%);
 }
 
 .cta-bar__text {
