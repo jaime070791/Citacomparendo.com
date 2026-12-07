@@ -401,7 +401,7 @@ $titulo_sedes = cita_field('sedes_titulo', 'Sedes y horarios');
                                         <div class="col-6">
                                             <button type="button" class="btn sede-card__btn-secundario sede-mapa w-100">
                                                 <i class="fa-solid fa-map-location-dot me-1" aria-hidden="true"></i>
-                                                <?php esc_html_e('Ver en mapa', 'cita-comparendo'); ?>
+                                                <?php esc_html_e('Mapa', 'cita-comparendo'); ?>
                                             </button>
                                         </div>
                                     <?php endif; ?>
