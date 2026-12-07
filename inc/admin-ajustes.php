@@ -77,6 +77,11 @@ function cita_comparendo_sanitizar_url_crm($valor)
 {
     $valor = is_string($valor) ? trim($valor) : '';
 
+    // Las sedes del formulario vienen de esta URL: al guardar, se refrescan.
+    if (function_exists('cita_comparendo_formulario_sedes_limpiar_cache')) {
+        cita_comparendo_formulario_sedes_limpiar_cache(cita_comparendo_formulario_slug());
+    }
+
     if ('' === $valor) {
         return CITA_COMPARENDO_CRM_URL;
     }
@@ -141,7 +146,15 @@ function cita_comparendo_sanitizar_url($valor)
  */
 function cita_comparendo_sanitizar_slug($valor)
 {
-    return is_string($valor) ? sanitize_title($valor) : '';
+    $slug = is_string($valor) ? sanitize_title($valor) : '';
+
+    // Guardar ajustes debe refrescar la lista de sedes del formulario aunque
+    // el slug no cambie: es la forma de forzar la recarga desde el CRM.
+    if ('' !== $slug && function_exists('cita_comparendo_formulario_sedes_limpiar_cache')) {
+        cita_comparendo_formulario_sedes_limpiar_cache($slug);
+    }
+
+    return $slug;
 }
 
 /**

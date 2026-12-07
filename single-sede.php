@@ -73,7 +73,34 @@ $lng = is_numeric($sede['lng']) ? (float) $sede['lng'] : null;
 
 $sede_crm      = trim((string) get_post_meta($sede_id, 'complemento_iframe', true));
 $crm_valido    = '' !== $sede_crm && 0 !== strpos($sede_crm, 'demo-');
-$puede_agendar = ! empty($sede['activa']) && $crm_valido;
+
+// Sedes que acepta el formulario del CRM. null = no verificable (CRM caído o
+// sin formulario): se mantiene el comportamiento anterior y no se bloquea.
+$sedes_formulario = function_exists('cita_comparendo_formulario_sedes')
+    ? cita_comparendo_formulario_sedes()
+    : null;
+
+$en_formulario = $crm_valido && function_exists('cita_comparendo_formulario_incluye')
+    ? cita_comparendo_formulario_incluye($sede_crm, $sedes_formulario)
+    : $crm_valido;
+
+$puede_agendar = ! empty($sede['activa']) && $crm_valido && $en_formulario;
+
+$error_formulario = function_exists('cita_comparendo_formulario_sedes_error')
+    ? cita_comparendo_formulario_sedes_error()
+    : null;
+
+$aviso_formulario = '';
+
+if (current_user_can('manage_options')) {
+    if (null !== $sedes_formulario && $crm_valido && ! $en_formulario) {
+        $aviso_formulario = __('Esta sede no está incluida en el formulario configurado. Revisa Ajustes → Cita Comparendo o las sedes del formulario.', 'cita-comparendo');
+    } elseif (is_array($error_formulario)) {
+        $aviso_formulario = 404 === (int) $error_formulario['http_code']
+            ? __('El formulario configurado no existe o no tiene sedes.', 'cita-comparendo')
+            : __('No se pudo verificar el formulario con el CRM; la sede se muestra sin validar.', 'cita-comparendo');
+    }
+}
 
 $telefono_url = preg_replace('/[^\d+]/', '', (string) $sede['telefono']);
 
@@ -125,7 +152,7 @@ if (null !== $lat && null !== $lng) {
             <div class="row g-4 g-lg-5 align-items-stretch">
 
                 <div class="col-12 col-lg-5">
-                    <article class="sede-ficha h-100">
+                    <article class="sede-ficha h-100" data-agenda-disponible="<?php echo $puede_agendar ? '1' : '0'; ?>" data-sede-crm="<?php echo esc_attr($sede_crm); ?>">
                         <h2 class="sede-ficha__titulo"><?php esc_html_e('Datos de la sede', 'cita-comparendo'); ?></h2>
 
                         <ul class="sede-datos list-unstyled mb-0">
@@ -175,6 +202,13 @@ if (null !== $lat && null !== $lng) {
                         </ul>
 
                         <div class="sede-ficha__acciones">
+                            <?php if ('' !== $aviso_formulario) : ?>
+                                <p class="sede-ficha__aviso-admin">
+                                    <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+                                    <?php echo esc_html($aviso_formulario); ?>
+                                </p>
+                            <?php endif; ?>
+
                             <?php if ($puede_agendar) : ?>
                                 <button type="button"
                                     class="btn btn-warning sede-agendar"
@@ -183,6 +217,17 @@ if (null !== $lat && null !== $lng) {
                                     data-bs-target="<?php echo esc_attr($modal_destino); ?>">
                                     <?php esc_html_e('Agendar en esta sede', 'cita-comparendo'); ?>
                                 </button>
+                            <?php elseif (! empty($sede['activa']) && $crm_valido && ! $en_formulario) : ?>
+                                <span class="sede-ficha__no-disponible">
+                                    <i class="fa-solid fa-circle-xmark" aria-hidden="true"></i>
+                                    <?php esc_html_e('No disponible en línea', 'cita-comparendo'); ?>
+                                </span>
+                                <a class="sede-ficha__whatsapp"
+                                    href="<?php echo esc_url(cita_whatsapp_url($sede['nombre'])); ?>"
+                                    target="_blank" rel="noopener">
+                                    <i class="fa-brands fa-whatsapp" aria-hidden="true"></i>
+                                    <?php esc_html_e('Agendar por WhatsApp', 'cita-comparendo'); ?>
+                                </a>
                             <?php elseif (! empty($sede['activa'])) : ?>
                                 <span class="sede-ficha__no-disponible">
                                     <i class="fa-regular fa-clock" aria-hidden="true"></i>

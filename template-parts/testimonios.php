@@ -132,12 +132,12 @@ wp_enqueue_script(
             <?php endforeach; ?>
         </div>
 
-        <div class="cta-bar d-flex flex-column flex-lg-row align-items-center justify-content-center gap-3 gap-lg-4 mt-4 mt-lg-5" data-reveal>
-            <p class="cta-bar__text text-center text-lg-start">
+        <div class="cta-bar d-flex flex-column align-items-center justify-content-center gap-3 mt-4 mt-lg-5" data-reveal>
+            <p class="cta-bar__text text-center">
                 <strong><?php echo esc_html(cita_field('cta_bar_high', 'Más de 100 mil')); ?></strong>
                 <?php echo esc_html(cita_field('cta_bar_texto', 'conductores y motociclistas satisfechos')); ?>
             </p>
-            <a class="btn btn-primary" href="#sedes"><?php echo esc_html(cita_field('cta_bar_boton', 'Agendar mi curso')); ?></a>
+            <a class="btn btn-primary cta-bar__btn" href="#sedes"><?php echo esc_html(cita_field('cta_bar_boton', 'Agendar mi curso')); ?></a>
         </div>
 
     </div>

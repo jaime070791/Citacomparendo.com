@@ -710,7 +710,12 @@ button.testimonial-card__icon {
 .cta-bar {
     background-color: var(--cita-yellow);
     border-radius: 50rem;
-    padding: clamp(1rem, 2vw, 1.35rem) clamp(1.25rem, 4vw, 3.5rem);
+    padding: clamp(1rem, 2vw, 1.35rem) clamp(1.25rem, 4vw, 3.5rem) 0;
+    margin-bottom: 1rem;
+}
+
+.cta-bar__btn {
+    transform: translateY(50%);
 }
 
 .cta-bar__text {
@@ -1016,6 +1021,11 @@ button.testimonial-card__icon {
 
 .sedes__aviso-admin i {
     color: var(--cita-navy);
+}
+
+.sedes__aviso-formulario {
+    border-radius: .9rem;
+    text-align: left;
 }
 
 .sedes__toolbar {
@@ -1692,6 +1702,48 @@ a.sede-dato__valor:hover {
     color: var(--cita-navy-soft);
     font-size: .86rem;
     font-weight: 600;
+}
+
+.sede-card__agenda-alterna {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: .15rem;
+}
+
+.sede-card__whatsapp,
+.sede-ficha__whatsapp {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    padding: .1rem .2rem;
+    color: var(--cita-navy);
+    font-size: .85rem;
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: .2em;
+}
+
+.sede-card__whatsapp:hover,
+.sede-card__whatsapp:focus-visible,
+.sede-ficha__whatsapp:hover,
+.sede-ficha__whatsapp:focus-visible {
+    color: var(--cita-navy-deep);
+}
+
+.sede-ficha__aviso-admin {
+    display: flex;
+    flex: 1 1 100%;
+    align-items: flex-start;
+    gap: .45rem;
+    margin-bottom: .2rem;
+    color: var(--cita-navy-soft);
+    font-size: .8rem;
+    font-weight: 600;
+}
+
+.sede-ficha__aviso-admin i {
+    color: var(--cita-navy);
 }
 
 .sede-ficha__ruta {
