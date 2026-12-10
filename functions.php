@@ -216,3 +216,40 @@ add_filter('body_class', 'cita_comparendo_body_classes');
  */
 add_filter('acf/settings/load_json', '__return_empty_array');
 add_filter('acf/settings/save_json', '__return_false');
+
+/**
+ * Analítica del sitio: Google Tag Manager y Microsoft Clarity.
+ *
+ * Se imprime en wp_head con prioridad 1 para que quede antes de los estilos y
+ * scripts del tema. El contenedor GTM administra las etiquetas de GA4.
+ */
+function cita_comparendo_analytics_head()
+{
+    if (is_admin()) {
+        return;
+    }
+    ?>
+    <!-- Google Tag Manager -->
+    <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-KMG5MGW5"></script>
+    <script>
+        window.dataLayer = window.dataLayer || [];
+        function gtag() { dataLayer.push(arguments); }
+        gtag('js', new Date());
+    </script>
+    <!-- End Google Tag Manager -->
+
+    <!-- Microsoft Clarity -->
+    <script type="text/javascript">
+        (function (c, l, a, r, i, t, y) {
+            c[a] = c[a] || function () { (c[a].q = c[a].q || []).push(arguments); };
+            t = l.createElement(r);
+            t.async = 1;
+            t.src = "https://www.clarity.ms/tag/" + i;
+            y = l.getElementsByTagName(r)[0];
+            y.parentNode.insertBefore(t, y);
+        })(window, document, "clarity", "script", "zqh9c3cxpt");
+    </script>
+    <!-- End Microsoft Clarity -->
+    <?php
+}
+add_action('wp_head', 'cita_comparendo_analytics_head', 1);
